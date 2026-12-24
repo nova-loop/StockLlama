@@ -388,6 +388,41 @@ func TestBadTrainingInput(t *testing.T) {
 		})
 	}
 }
+func TestSkipUnreadableGames(t *testing.T) {
+	good := rawGame{PGN: demo}
+	bad := rawGame{PGN: strings.Replace(demo, "e4", "e9", 1)}
+	start := chess.StartingPosition()
+	for _, tc := range []struct {
+		name  string
+		games []rawGame
+		n, s  int
+	}{{"first", []rawGame{bad, good}, 1, 1}, {"middle", []rawGame{good, bad, good}, 2, 1}, {"last", []rawGame{good, bad}, 1, 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := buildProfile(context.Background(), tc.games, "Target", nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.Games != tc.n || p.Skipped != tc.s {
+				t.Fatalf("games=%d skipped=%d, want games=%d skipped=%d", p.Games, p.Skipped, tc.n, tc.s)
+			}
+			if p.Record["white_win"] != tc.n || p.Moves[key(start)]["e2e4"] != tc.n {
+				t.Fatalf("did not use the readable games: %+v", p)
+			}
+		})
+	}
+	t.Run("only", func(t *testing.T) {
+		_, err := buildProfile(context.Background(), []rawGame{bad, bad}, "Target", nil, nil)
+		if err == nil {
+			t.Fatal("expected error")
+		}
+		if strings.Contains(err.Error(), "invalid PGN") {
+			t.Fatalf("got %q, want a skip-all error rather than failing on the first unreadable game", err)
+		}
+		if !strings.Contains(err.Error(), "readable") {
+			t.Fatalf("got %q, want an error that names unreadable games", err)
+		}
+	})
+}
 func TestPGNMultiple(t *testing.T) {
 	g, err := parsePGN(demo + "\n\n" + demo)
 	if err != nil || len(g) != 2 {
